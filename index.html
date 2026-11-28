@@ -1765,13 +1765,18 @@ function renderPayUp(){
   const money = a => "$" + (Number.isInteger(a) ? a : a.toFixed(2).replace(/0$/,""));
   box.innerHTML = `<div class="payup"><div class="pu-head"><b>找數</b><span>${L.filter(x=>x.to!=="jp" && x.from!=="jp").length} 次轉賬就清</span></div>
     ${L.map((x,i)=>{ const pi = window.__payInfo && x.to!=="jp" && x.from!=="jp" ? window.__payInfo(x.to) : null, mine = window.__mySeat && window.__mySeat()===x.from;
-      const acts = pi ? `<div class="payrow-acts">${pi.payme ? `<a class="pm" href="${esc(pi.payme)}" target="_blank" rel="noopener">${mine?"PayMe 俾佢":"PayMe"}</a>` : ""}${pi.fps ? `<button type="button" class="fps" data-fps="${i}">複製轉數快</button>` : ""}</div>` : "";
+      const acts = pi ? `<div class="payrow-acts">${pi.payme ? `<a class="pm" href="${esc(pi.payme)}" target="_blank" rel="noopener">${mine?"PayMe 俾佢":"PayMe"}</a>` : ""}${pi.fps ? `<button type="button" class="fps" data-fps="${i}">複製轉數快</button>` : ""}${pi.ali ? (pi.ali.url ? `<a class="ali" href="${esc(pi.ali.url)}" target="_blank" rel="noopener">${mine?"AlipayHK 俾佢":"AlipayHK"}</a>` : `<button type="button" class="ali" data-ali="${i}">複製 AlipayHK</button>`) : ""}</div>` : "";
       return `<div class="pu-row"><span>${esc(puName(x.from))}</span><i aria-hidden="true">→</i><span>${esc(puName(x.to))}</span><b class="num">${money(x.amt)}</b>${acts}</div>`; }).join("")}
     <button class="btn" id="payCopy">複製找數</button></div>`;
   box.querySelectorAll("[data-fps]").forEach(b=>b.onclick = async ()=>{
     const x = L[+b.dataset.fps], pi = window.__payInfo(x.to);
     const txt = pi.fps;
     try{ await navigator.clipboard.writeText(txt); b.textContent = "已複製"; setTimeout(()=>{ b.textContent = "複製轉數快"; }, 1800); }catch(e){ prompt(`${state.players[x.to]} 嘅轉數快：`, txt); }
+  });
+  box.querySelectorAll("[data-ali]").forEach(b=>b.onclick = async ()=>{
+    const x = L[+b.dataset.ali], txt = window.__payInfo(x.to).ali.id;
+    try{ await navigator.clipboard.writeText(txt); b.textContent = "已複製"; setTimeout(()=>{ b.textContent = "複製 AlipayHK"; }, 1800); if(typeof toast==="function") toast(`已複製 ${state.players[x.to]} 嘅 AlipayHK 帳戶。開 AlipayHK →「轉賬」貼上，金額 ${money(x.amt)}。`); }
+    catch(e){ prompt(`${state.players[x.to]} 嘅 AlipayHK：`, txt); }
   });
   $("payCopy").onclick = async ()=>{
     const txt = "🀄 番鼠找數\n" + L.map(x=>`${puName(x.from)} → ${puName(x.to)} ${money(x.amt)}`).join("\n");
@@ -2666,6 +2671,8 @@ const ONLINE_CSS = `
 .payrow-acts a,.payrow-acts button{font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);text-decoration:none}
 .payrow-acts .pm{background:#DB0011;border-color:#DB0011;color:#fff}
 .payrow-acts .fps{background:var(--hl);border-color:var(--hl);color:var(--bg)}
+.payrow-acts .ali{background:#1677FF;border-color:#1677FF;color:#fff}
+.payrow-acts{flex-wrap:wrap}
 .notice{display:flex;gap:10px;align-items:flex-start;background:var(--hl);color:var(--bg);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:var(--shadow)}
 .notice p{margin:0;flex:1;font-size:15px;font-weight:700;line-height:1.55;white-space:pre-wrap}
 .notice small{display:block;font-size:12px;font-weight:500;opacity:.85;margin-bottom:2px}
@@ -2980,7 +2987,8 @@ function buildOnlineUI(){
   <div class="field" id="litePay" hidden><label>收款資料（找數用）</label>
     <input type="text" id="litePayme" maxlength="80" placeholder="PayMe 連結或者用戶名，例如 payme.hsbc/letrix" autocomplete="off">
     <input type="text" id="liteFps" maxlength="40" placeholder="轉數快 ID／電話／電郵" autocomplete="off" style="margin-top:6px">
-    <span class="hint">填咗之後，結算「找數」會出現「PayMe 俾佢」同「複製轉數快」掣。所有登入咗番鼠嘅用戶都睇得到，唔想公開電話可以用 FPS ID。</span></div>
+    <input type="text" id="liteAlipay" maxlength="120" placeholder="AlipayHK 收款連結，或者 AlipayHK 登記電話" autocomplete="off" style="margin-top:6px">
+    <span class="hint">填咗之後，結算「找數」會出現 PayMe、轉數快同 AlipayHK 掣。AlipayHK 連結：喺 AlipayHK 撳「收錢」，用另一部手機相機掃個收款碼，複製條連結貼落嚟；冇連結就填登記電話，對方撳掣會複製。所有登入咗番鼠嘅用戶都睇得到，唔想公開電話可以用 FPS ID 或者收款連結。</span></div>
   <div class="field"><label>主題</label><div class="grid4" id="liteSkin" style="grid-template-columns:repeat(3,1fr)"></div><span class="hint">主題只會改你自己部手機，下次打開都會記住。</span></div>
   <p class="hint" id="liteNote" style="margin:0 0 10px"></p>
   <button class="btn primary" style="width:100%" id="closeLite">完成</button></div>
@@ -3053,9 +3061,9 @@ function buildOnlineUI(){
   $("openSetup").classList.remove("edit-only");
   const fullSetup = $("openSetup").onclick;
   $("openSetup").onclick = () => { if(!$("lobby").hidden || (ONLINE.room && !ONLINE.isHost)) openLite(); else fullSetup(); };
-  ["litePayme","liteFps"].forEach(id=>$(id).addEventListener("change", async e=>{
+  ["litePayme","liteFps","liteAlipay"].forEach(id=>$(id).addEventListener("change", async e=>{
     if(!ONLINE.user) return;
-    const k = id==="litePayme" ? "payme" : "fps", v = e.target.value.trim();
+    const k = id==="litePayme" ? "payme" : id==="liteFps" ? "fps" : "alipay", v = e.target.value.trim();
     try{ await ONLINE.backend.saveProfile(ONLINE.user.uid, {[k]:v}); if(ONLINE.profiles[ONLINE.user.uid]) ONLINE.profiles[ONLINE.user.uid][k] = v; toast(v ? "已儲存收款資料。" : "已清除。"); }
     catch(err){ toast("儲存唔到：" + errText(err)); }
   }));
@@ -4391,7 +4399,7 @@ function openLite(){
   $("liteSkin").innerHTML = skinButtonsHTML();
   $("liteSkin").querySelectorAll("button").forEach(b=>b.onclick = () => chooseSkin(b.dataset.k, openLite));
   $("litePay").hidden = !ONLINE.user;
-  if(ONLINE.user && document.activeElement!==$("litePayme") && document.activeElement!==$("liteFps")){ const me = ONLINE.me || {}; $("litePayme").value = me.payme || ""; $("liteFps").value = me.fps || ""; }
+  if(ONLINE.user && ![$("litePayme"),$("liteFps"),$("liteAlipay")].includes(document.activeElement)){ const me = ONLINE.me || {}; $("litePayme").value = me.payme || ""; $("liteFps").value = me.fps || ""; $("liteAlipay").value = me.alipay || ""; }
   bindFrameField($("liteFrame"), openLite);
   if(openSheet!==$("liteSheet")) showSheet($("liteSheet"));
 }
@@ -4440,14 +4448,22 @@ function renderLedger(){
   });
 }
 
-/* ---------- 找數：PayMe／轉數快 ---------- */
+/* ---------- 找數：PayMe／轉數快／AlipayHK ---------- */
 const paymeURL = v => { v = String(v || "").trim(); if(!v) return ""; if(/^https?:\/\//i.test(v)) return v; if(/^payme\.hsbc\//i.test(v)) return "https://" + v; return "https://payme.hsbc/" + v.replace(/^@/, ""); };
+// AlipayHK：係支付寶官方網域嘅收款連結先會當連結開（其他網址一律唔開）；其餘當係電話／帳戶，撳掣複製
+const alipayInfo = v => {
+  v = String(v || "").trim(); if(!v) return null;
+  const m = v.match(/^(?:https?:\/\/)?([a-z0-9.-]+)(\/\S*)$/i);
+  if(m && /(^|\.)(alipay\.com|alipay\.hk|alipayhk\.com)$/i.test(m[1])) return {url:"https://" + m[1].toLowerCase() + m[2]};
+  if(/^https?:\/\//i.test(v) || /\//.test(v)) return null;
+  return {id:v};
+};
 window.__payInfo = p => {
   if(!ONLINE.room) return null;
   const u = (state.uids || [])[p]; if(!u) return null;
   const pr = (u===ONLINE.user.uid ? Object.assign({}, ONLINE.profiles[u] || {}, ONLINE.me || {}) : ONLINE.profiles[u]) || {};
-  const payme = paymeURL(pr.payme), fps = String(pr.fps || "").trim();
-  return payme || fps ? {payme, fps} : null;
+  const payme = paymeURL(pr.payme), fps = String(pr.fps || "").trim(), ali = alipayInfo(pr.alipay);
+  return payme || fps || ali ? {payme, fps, ali} : null;
 };
 window.__mySeat = () => ONLINE.room && ONLINE.user ? (state.uids || []).indexOf(ONLINE.user.uid) : -1;
 
