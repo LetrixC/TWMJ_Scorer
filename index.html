@@ -253,7 +253,7 @@ input[type=text],input[type=number]{font:inherit;font-size:16px;padding:10px 12p
 .multi-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .multi-row .opt{flex:1}
 .multi-row input{width:84px!important;flex:none;text-align:center}
-#bannerBox:empty,#revengeBox:empty,#surrBox:empty{display:none}
+#bannerBox:empty,#revengeBox:empty,#paybackBox:empty,#surrBox:empty{display:none}
 .skinopt{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25;white-space:normal}
 .skinopt .ltd{font-size:10px;font-weight:700;color:var(--red);letter-spacing:.02em}
 .skinopt.on .ltd{color:inherit;opacity:.85}
@@ -292,10 +292,10 @@ body:not(.ro) .view-only{display:none!important}
 .ro .seat{cursor:default}
 .ro .seat:active{transform:none}
 .live{font-size:12px;font-weight:700;color:var(--jade);background:var(--jade-soft);padding:4px 10px;border-radius:999px;letter-spacing:.06em}
-.savebar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--fg);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;max-width:calc(100% - 32px);text-align:center}
+.savebar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:48;background:var(--fg);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;max-width:calc(100% - 32px);text-align:center}
 .busy .seat,.busy .actions .btn{pointer-events:none;opacity:.6}
 .endbtn{width:100%}
-.ended #revengeBox,.ended .table,.ended .rules,.ended .actions,.ended .side,.ended .endbtn,.ended .view-only.hint{display:none!important}
+.ended #revengeBox,.ended #paybackBox,.ended .table,.ended .rules,.ended .actions,.ended .side,.ended .endbtn,.ended .view-only.hint{display:none!important}
 .settle{display:flex;flex-direction:column;gap:10px}
 .settle-card{background:var(--felt);color:var(--felt-ink);border-radius:18px;padding:16px 14px 14px;display:flex;flex-direction:column;gap:10px;
   background-image:radial-gradient(circle at 50% 0%,rgba(255,255,255,.10),transparent 60%)}
@@ -499,7 +499,7 @@ input[type=text],input[type=number],input[type=password],input[type=time],select
 .hand .sub,.hand .deltas,.pstats,.sty-stats{font-size:13px}
 .chip{font-size:14px}
 .btn{font-size:16px}
-body.hk #multiField,body.hk #revengeBox,.side .pmgang{display:none}
+body.hk #multiField,body.hk #revengeBox,body.hk #paybackBox,.side .pmgang{display:none}
 body.pm .side .pmgang{display:grid;grid-template-columns:1fr 1fr!important}
 .side [data-side][hidden]{display:none!important}
 body.hk .side .grid3,body.hk .side .flowerrow,body.hk .side .dingrow,body.hk [data-side="zhading"]{display:none!important}
@@ -555,6 +555,7 @@ const SHELL = `<div class="splash" id="splash" hidden>
   </section>
 
   <div id="revengeBox"></div>
+  <div id="paybackBox"></div>
   <div id="surrBox"></div>
 
   <div class="table" id="table"></div>
@@ -993,7 +994,8 @@ function save(){
 
 /* ---------- money logic ---------- */
 const seatWind = (p, dealer=state.dealer) => WINDS[(p - dealer + 4) % 4];
-const fmt = v => { const a = Math.abs(v); const s = Number.isInteger(a) ? a.toString() : a.toFixed(1); return (v>0?"+":v<0?"−":"") + "$" + s; };
+const moneyAmt = v => { const n = Math.round(Math.abs(v)*100)/100; if(Number.isInteger(n)) return String(n); const s = n.toFixed(2); return s.endsWith("0") ? n.toFixed(1) : s; };
+const fmt = v => (v>0?"+":v<0?"−":"") + "$" + moneyAmt(v);
 const cls = v => v>0?"pos":v<0?"neg":"zero";
 
 function computeWin(winner, discarder, fan, bao){
@@ -1064,6 +1066,52 @@ function totals(){
   return t.map(v=>Math.round(v*100)/100);
 }
 function snap(){ return {dealer:state.dealer, streak:state.streak, round:state.round, surr:(state.surr||[0,0,0,0]).slice(), revenge: state.revenge ? JSON.parse(JSON.stringify(state.revenge)) : null}; }
+const emptyPay = () => [0,1,2,3].map(()=>[0,0,0,0]);
+const halfAmt = v => Math.round(v * 50) / 100;
+// 上一鋪實際找數：prevPay[輸家][贏家] = 嗰鋪實際俾咗幾多（連反食加收）
+function lastHandPay(){
+  if(state.mode!=="tw") return null;
+  for(let i=state.hands.length-1;i>=0;i--){
+    const h = state.hands[i];
+    if(h.kind==="draw" || (h.kind==="side" && h.hand)) return null;   // 流局／詐糊冇食糊派彩，反食鏈斷
+    if(h.kind!=="win") continue;
+    const group = [];
+    for(let j=i;j>=0;j--){
+      const x = state.hands[j];
+      if(x.kind==="win" && (!h.group || x.group===h.group)) group.push(x);
+      if(!h.group || x.groupFirst) break;
+    }
+    const M = emptyPay();
+    group.forEach(w=>w.deltas.forEach((d,p)=>{ if(d<0) M[p][w.winner] = Math.round((M[p][w.winner] - d)*100)/100; }));
+    return M;
+  }
+  return null;
+}
+// 台牌反食：今鋪輸家如果上一鋪曾經俾錢俾而家嘅贏家，就要加俾上一鋪嗰筆嘅一半
+function twPaybacks(winner, discarder, prevPay){
+  if(state.mode!=="tw" || !prevPay) return [];
+  const payers = discarder===null ? [0,1,2,3].filter(p=>p!==winner) : [discarder];
+  const out = [];
+  for(const p of payers){
+    const prevAmt = Math.round((((prevPay[winner] || [])[p]) || 0) * 100) / 100;
+    if(prevAmt > 0) out.push({p, prevAmt, extra: halfAmt(prevAmt)});
+  }
+  return out;
+}
+function applyTwPayback(deltas, winner, discarder, prevPay){
+  const backs = twPaybacks(winner, discarder, prevPay);
+  backs.forEach(b=>{ deltas[b.p] = Math.round((deltas[b.p] - b.extra)*100)/100; deltas[winner] = Math.round((deltas[winner] + b.extra)*100)/100; });
+  return backs;
+}
+function paybackHintHTML(prevPay){
+  if(!prevPay) return "";
+  const bits = [];
+  for(let from=0;from<4;from++) for(let to=0;to<4;to++){
+    const amt = prevPay[from][to];
+    if(amt>0) bits.push(`${esc(state.players[from])} 上一鋪俾過 ${esc(state.players[to])} $${moneyAmt(amt)}，如果今鋪 ${esc(state.players[from])} 食返 ${esc(state.players[to])}，${esc(state.players[to])} 要加俾一半 $${moneyAmt(halfAmt(amt))}`);
+  }
+  return bits.length ? `<div class="revenge payback">反食加收上把一半：${bits.join("；")}。</div>` : "";
+}
 function advanceDealer(){
   state.dealer = (state.dealer+1)%4; state.streak = 0; state.surr = [0,0,0,0];
   if(state.dealer === state.startDealer) state.round++;
@@ -1076,6 +1124,7 @@ function recordWins(list, discarder, bao){
   const n = list.length, M = isCant() ? null : (MULTI[n] || null);
   const group = n>1 ? Date.now() : null;
   const R = state.revenge;
+  const prevPay = lastHandPay();
   let usedRevenge = false;
   list.forEach((w,i)=>{
     const items = (w.items||[]).slice(); let fan = w.fan;
@@ -1087,8 +1136,9 @@ function recordWins(list, discarder, bao){
       R.targets.forEach(t=>{ deltas[t] -= amt; deltas[w.winner] += amt; });
       rev = {targets:R.targets.slice(), fan:R.fan}; usedRevenge = true;
     }
+    const payback = applyTwPayback(deltas, w.winner, discarder, prevPay);
     state.hands.push({kind:"win", t:Date.now(), round:state.round, dealer:state.dealer, streak:state.streak,
-      winner:w.winner, discarder, bao, fan, items, deltas, revenge:rev, group, groupFirst: i===0, multi: n>1 ? n : 0, prev: i===0 ? prev : null});
+      winner:w.winner, discarder, bao, fan, items, deltas, revenge:rev, payback: payback.length ? payback : undefined, group, groupFirst: i===0, multi: n>1 ? n : 0, prev: i===0 ? prev : null});
   });
   if(usedRevenge) state.revenge = null;
   if(M) state.revenge = {from:discarder, targets:list.map(w=>w.winner), fan:M.revenge};
@@ -1270,7 +1320,7 @@ function render(){
     ? `<span>每分 <b>HK$${state.vn.unit}</b></span><span><b>6 番 = 1 滿</b></span><span>1 滿 = 雙 64／單 32 分</span><span>多出每番 <b>${state.vn.extra}</b> 分</span><span>自摸三家俾雙</span>`
     : isHK()
     ? `<span>每點 <b>HK$${state.hk.unit}</b></span><span><b>${state.hk.min}</b> 番起糊</span><span><b>${state.hk.cap}</b> 番爆棚</span><span><b>${state.hk.scale==="full"?"全辣上":"半辣上"}</b></span><span><b>${state.hk.shoot==="half"?"半銃":"全銃"}</b></span>${jpOn() ? `<span class="jp-chip">🎰 Jackpot <b>$${jpPool()}</b></span>` : ""}`
-    : `<span>每番 <b>HK$${state.rate}</b></span><span>底 <b>${state.base}</b> 番</span><span>莊 <b>${state.dealerFan}</b> 番</span><span>每連莊 <b>${state.streakFan}</b> 番</span>`;
+    : `<span>每番 <b>HK$${state.rate}</b></span><span>底 <b>${state.base}</b> 番</span><span>莊 <b>${state.dealerFan}</b> 番</span><span>每連莊 <b>${state.streakFan}</b> 番</span><span>反食加收上把一半</span>`;
 
   const just = state.hands.length && state.round>0 && state.round%4===0 && state.hands[state.hands.length-1].prev.round !== state.round;
   $("bannerBox").innerHTML = just ? `<div class="banner">北圈已完，打完一將（四圈）。可以繼續打落一將，或到「設定」重新開局。</div>` : "";
@@ -1289,6 +1339,7 @@ function render(){
     $("surrBox").querySelectorAll("[data-surr]").forEach(b=>b.onclick=()=>askSurrender(+b.dataset.surr));
   }
   $("revengeBox").innerHTML = R ? `<div class="revenge">反雪待收：${esc(state.players[R.from])} 下次食糊，會另外收 ${R.targets.map(t=>esc(state.players[t])).join("、")} 各 ${R.fan} 番</div>` : "";
+  if($("paybackBox")) $("paybackBox").innerHTML = paybackHintHTML(lastHandPay());
   renderSide();
 
   const log = $("log");
@@ -1313,10 +1364,11 @@ function render(){
     if(h.kind==="draw") return `<div class="hand"><span class="tag">${tag}</span><span class="what">流局</span><span class="sub">${dealerTxt} · ${h.pass ? "過莊" : "莊家連莊"}</span></div>`;
     const how = (h.discarder===null ? (h.bao!=null ? `自摸（${esc(state.players[h.bao])} 包自摸）` : "自摸") : `食 ${esc(state.players[h.discarder])} 出銃`) + (h.multi ? `（一炮${MULTI[h.multi].name}）` : "");
     const revTxt = h.revenge ? ` · 反雪收 ${h.revenge.targets.map(t=>esc(state.players[t])).join("、")} 各 ${h.revenge.fan} 番` : "";
+    const backTxt = h.payback && h.payback.length ? ` · 反食加收 ${h.payback.map(b=>`${esc(state.players[b.p])} 上把俾過 ${esc(state.players[h.winner])} $${moneyAmt(b.prevAmt)}，加一半 $${moneyAmt(b.extra)}`).join("；")}` : "";
     const d = h.deltas.map((v,p)=>v?`<span class="num ${cls(v)}">${esc(state.players[p])} ${fmt(v)}</span>`:"").join("");
     const items = h.items && h.items.length ? " · " + h.items.map(x=>esc(x.name)).join("、") : "";
     return `<div class="hand"><span class="tag">${tag}</span><span class="what">${esc(state.players[h.winner])} ${how} · ${h.fan} 番</span>
-      <span class="sub">${dealerTxt}${items}${revTxt}</span><div class="deltas">${d}</div></div>`;
+      <span class="sub">${dealerTxt}${items}${revTxt}${backTxt}</span><div class="deltas">${d}</div></div>`;
   }).reverse().join("");
 }
 
@@ -1407,6 +1459,7 @@ function permuteSeats(P){
     if(h.bao!=null) o.bao = m(h.bao);
     if("player" in h) o.player = m(h.player);
     if(h.revenge) o.revenge = fixRev(h.revenge);
+    if(h.payback) o.payback = h.payback.map(b=>Object.assign({}, b, {p:m(b.p)}));
     if(h.prev) o.prev = fixSnap(h.prev);
     return o;
   });
@@ -2311,13 +2364,18 @@ function renderPay(){
     const fan = x.fan + (M ? M.fan : 0);
     const {rows} = computeWin(x.winner, ws.discarder, fan, isHK() && ws.discarder===null ? ws.bao : null);
     let sum = rows.reduce((a,r)=>a+r.amt,0);
-    html += rows.map(r=>`<div class="r"><span>${esc(state.players[r.p])} 俾 ${list.length>1?esc(state.players[x.winner])+" ":""}<small>${r.label || `底${state.base} + ${fan}番${r.bonus?` + 莊${state.dealerFan}${r.bonus>state.dealerFan?`＋連拉${r.bonus-state.dealerFan}`:""}`:""} = ${r.total}番`}</small></span><span class="neg">−$${r.amt}</span></div>`).join("");
+    html += rows.map(r=>`<div class="r"><span>${esc(state.players[r.p])} 俾 ${list.length>1?esc(state.players[x.winner])+" ":""}<small>${r.label || `底${state.base} + ${fan}番${r.bonus?` + 莊${state.dealerFan}${r.bonus>state.dealerFan?`＋連拉${r.bonus-state.dealerFan}`:""}`:""} = ${r.total}番`}</small></span><span class="neg">−$${moneyAmt(r.amt)}</span></div>`).join("");
     if(R && R.from===x.winner){
       const amt = Math.round(R.fan*state.rate*100)/100;
-      html += R.targets.map(t=>`<div class="r"><span>${esc(state.players[t])} 俾 <small>反雪 ${R.fan}番</small></span><span class="neg">−$${amt}</span></div>`).join("");
+      html += R.targets.map(t=>`<div class="r"><span>${esc(state.players[t])} 俾 <small>反雪 ${R.fan}番</small></span><span class="neg">−$${moneyAmt(amt)}</span></div>`).join("");
       sum += amt*R.targets.length;
     }
-    html += `<div class="r" style="border-top:1px solid var(--line);padding-top:6px;margin:2px 0 6px"><b>${esc(state.players[x.winner])} 收</b><b class="pos">+$${Math.round(sum*100)/100}</b></div>`;
+    const backs = twPaybacks(x.winner, ws.discarder, lastHandPay());
+    if(backs.length){
+      html += backs.map(b=>`<div class="r"><span>${esc(state.players[b.p])} 俾 ${list.length>1?esc(state.players[x.winner])+" ":""}<small>反食加收上把一半（上把俾過 $${moneyAmt(b.prevAmt)}）</small></span><span class="neg">−$${moneyAmt(b.extra)}</span></div>`).join("");
+      sum += backs.reduce((a,b)=>a+b.extra,0);
+    }
+    html += `<div class="r" style="border-top:1px solid var(--line);padding-top:6px;margin:2px 0 6px"><b>${esc(state.players[x.winner])} 收</b><b class="pos">+$${moneyAmt(Math.round(sum*100)/100)}</b></div>`;
   });
   if(jpOn() && (jpPool()>0 || jpCfg().when==="hand") && jpHit(Math.max(...list.map(x=>x.fan)), ws.discarder===null)) html += `<div class="jp-note">🎰 中 Jackpot！記錄後再攞晒成個池 <b>$${Math.round((jpPool() + (jpCfg().when==="hand" ? jpCfg().amt*4 : 0))*100)/100}</b></div>`;
   if(M) html += `<div class="hint">記錄後：${esc(state.players[ws.discarder])} 下次食糊會反雪，收 ${list.map(x=>esc(state.players[x.winner])).join("、")} 各 ${M.revenge} 番。</div>`;
@@ -2370,8 +2428,8 @@ render();
 /* ===== 番鼠 Online：帳戶（暱稱 + PIN）、房間連機、小氣簿 —— 只喺 GitHub 版 =====
    後台：Firebase（config.js 入面嘅 firebaseConfig）。網址加 ?mock=1 會用本機假後台做測試。 */
 const ONLINE = {
-  cfg: (typeof firebaseConfig !== "undefined" && firebaseConfig) || window.FANSYU_FIREBASE || null,
   mock: /[?&]mock=1/.test(location.search),
+  cfg: /[?&]mock=1/.test(location.search) ? null : ((typeof firebaseConfig !== "undefined" && firebaseConfig) || window.FANSYU_FIREBASE || null),
   backend: null, user: null, room: null, roomDoc: null, isHost: false, unsub: null,
   games: null, gamesErr: false, profiles: {}, profFetching: new Set(), firstSnap: false, pushTimer: null, ledgerScope: "month", lastSent: "",
 };
@@ -2681,7 +2739,7 @@ const ONLINE_CSS = `
 #lobbyBody{display:flex;flex-direction:column;gap:14px}
 .nf{display:inline-flex;align-items:center;justify-content:center;border-style:solid;border-width:15px 16px;border-image-slice:32% fill;border-image-repeat:stretch;margin:-7px -2px;max-width:100%;box-sizing:border-box;vertical-align:middle}
 .nf-in{display:block;flex:0 0 auto;max-width:7.5em;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px var(--surface),0 0 3px var(--surface)}
-#noticeBox:empty,#bannerBox:empty,#revengeBox:empty,#surrBox:empty{display:none}
+#noticeBox:empty,#bannerBox:empty,#revengeBox:empty,#paybackBox:empty,#surrBox:empty{display:none}
 .seat .name.has-nf{overflow:visible;max-width:100%}
 .pname b.has-nf{overflow:visible}
 .mrow .nf{margin:-8px 0}
@@ -3226,10 +3284,15 @@ async function createRoom(mode, btn){
     if(!code) throw new Error("開唔到房間，請再試。");
     await leaveOldRoom(code);
     if(yy) ONLINE.backend.yueSetRoom(yy.id, yf.d, {code, at:Date.now()}).catch(()=>{});
-    await withTimeout(enterRoom(code), 15000, "房間開咗但連唔到，請喺大廳撳「返回上次房間」。");
+    hideLobby();
+    try{
+      await withTimeout(enterRoom(code, fresh), 15000, "房間開咗但連唔到，請喺大廳撳「返回上次房間」。");
+    }catch(e){
+      if(ONLINE.room!==code) throw e;
+    }
     ONLINE.showQr = true;
     showSheet($("roomSheet")); renderRoomSheet();
-  }catch(e){ console.error("createRoom", e); toast(e.message && !e.code ? e.message : errText(e)); }
+  }catch(e){ console.error("createRoom", e); toast(e.message && !e.code ? e.message : errText(e)); if(!$("lobby").hidden) renderLobby(); }
   finally{ ONLINE.creating = 0; document.querySelectorAll("#createSheet [data-new]").forEach(b=>b.disabled = false); }
 }
 // 去第二間房：自動退出上一間（房主就先交俾其他人），嗰邊個位會由虛擬玩家頂上
@@ -3260,16 +3323,31 @@ async function joinRoom(code){
   else ONLINE.backend.request(code, uid, {type:"here", t:Date.now()}).catch(()=>{});   // 返嚟房：通知房主取消「已離開」
   await withTimeout(enterRoom(code), 15000, "連唔到房間，請再試。");
 }
-function enterRoom(code){
+function enterRoom(code, initialState){
   leaveRoom(true);
   ONLINE.room = code; ONLINE.firstSnap = true; ONLINE.lastSent = ""; ONLINE.lastEndKey = undefined; ONLINE.rmImg = null;
-  ONLINE.profiles = {}; ONLINE.handledReq = {};
+  ONLINE.profiles = {}; ONLINE.handledReq = {}; ONLINE.missRetry = 0;
   ONLINE.lastCode = code;
   try{ sessionStorage.setItem("fansyu-room", code); localStorage.setItem("fansyu-lastroom", code); }catch(e){}
+  if(initialState){
+    state = Object.assign(DEFAULT_STATE(), initialState);
+    if(state.mode==="vn") state.mode = "hk";
+  }
   canWrite = false; applyMode();
+  hideLobby(); render(); renderRoomBar();
   return new Promise(resolve=>{
-    ONLINE.onFirst = () => { hideLobby(); resolve(); };
+    let settled = false;
+    const done = () => { if(settled) return; settled = true; hideLobby(); resolve(); };
+    ONLINE.onFirst = done;
     subscribeRoom(code);
+    // 監聽慢過讀一次：開房之後即刻入房，唔使等大廳「返回上次房間」
+    setTimeout(async ()=>{
+      if(settled || ONLINE.room!==code || ONLINE.roomDoc) return;
+      try{
+        const d = await ONLINE.backend.getRoom(code);
+        if(d && ONLINE.room===code){ onRoomSnap(d); done(); }
+      }catch(e){}
+    }, 900);
   });
 }
 function subscribeRoom(code){
@@ -3282,8 +3360,17 @@ function subscribeRoom(code){
       clearTimeout(ONLINE.retry); ONLINE.retry = setTimeout(()=>{ if(ONLINE.room===code) subscribeRoom(code); }, 2000);
       return;
     }
-    if(!d){ toast("呢個房間已經唔存在。"); leaveRoom(); if(ONLINE.onFirst){ ONLINE.onFirst(); ONLINE.onFirst = null; } return; }
-    onRoomSnap(d);
+    if(!d){
+      // 啱啱開房／入房：快取可能暫時未見到文件，唔好即刻當房間冇咗
+      if(ONLINE.firstSnap && (ONLINE.missRetry||0) < 6){
+        ONLINE.missRetry = (ONLINE.missRetry||0) + 1;
+        ONLINE.unsub = null;
+        clearTimeout(ONLINE.retry); ONLINE.retry = setTimeout(()=>{ if(ONLINE.room===code) subscribeRoom(code); }, 350);
+        return;
+      }
+      toast("呢個房間已經唔存在。"); leaveRoom(); if(ONLINE.onFirst){ ONLINE.onFirst(); ONLINE.onFirst = null; } return;
+    }
+    try{ onRoomSnap(d); }catch(err){ console.error("onRoomSnap", err); }
     if(ONLINE.onFirst){ ONLINE.onFirst(); ONLINE.onFirst = null; }
   });
 }
@@ -4506,7 +4593,7 @@ async function onlineStart(){
   buildOnlineUI();
   checkInviteParam();
   showLobby();
-  try{ ONLINE.backend = ONLINE.cfg ? await firebaseBackend(ONLINE.cfg) : mockBackend(); }
+  try{ ONLINE.backend = (ONLINE.mock || !ONLINE.cfg) ? mockBackend() : await firebaseBackend(ONLINE.cfg); }
   catch(e){
     ONLINE.enabled = false; hideLobby(); renderRoomBar();
     toast("連唔到伺服器，暫時用單機模式。"); return;
