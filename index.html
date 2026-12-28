@@ -480,6 +480,17 @@ button.modechip::after{content:" ⇄";font-size:11px}
 .pu-head{display:flex;justify-content:space-between;align-items:baseline}.pu-head b{font-family:var(--f-display);font-size:18px}.pu-head span{font-size:12px;color:var(--muted)}
 .pu-row{display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;font-size:15px;padding:6px 2px;border-bottom:1px solid var(--line)}
 .pu-row i{font-style:normal;color:var(--muted)}.pu-row b{color:var(--navy)}
+.pu-bals{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pu-bal{display:flex;justify-content:space-between;gap:8px;align-items:baseline;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:14px}
+.pu-bal b{font-variant-numeric:tabular-nums}
+.pu-bal .pos{color:var(--jade)}.pu-bal .neg{color:var(--red)}.pu-bal .zero{color:var(--muted)}
+.pu-sides{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
+.pu-sides .pos{color:var(--jade)}.pu-sides .neg{color:var(--red)}
+.pu-fps{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.pu-fps[hidden]{display:none!important}
+.pu-fps code{font:inherit;font-weight:800;letter-spacing:.02em;word-break:break-all}
+.pu-fps button{font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid var(--hl);background:var(--hl);color:var(--bg)}
+.pu-fps .ok{font-size:13px;font-weight:700;color:var(--jade)}
 /* 每個主題嘅色彩層次：標題 --head、重點數字 --hl、三種卡片底色 --tint-a/b/c */
 header h1,.lobby-brand h1,.sheet h3,.card h3,.help-card h3,.confirm-card h3,.seat .wind{color:var(--head)!important}
 .me-card:not(.lvmax){background:var(--tint-a)!important}.cal-card{background:var(--tint-b)!important}.stat-card{background:var(--tint-c)!important}
@@ -1815,16 +1826,30 @@ function renderPayUp(){
   const box = $("payupBox"); if(!box) return;
   const L = payUpList();
   if(!L.length){ box.innerHTML = ""; return; }
-  const money = a => "$" + (Number.isInteger(a) ? a : a.toFixed(2).replace(/0$/,""));
+  const money = a => "$" + moneyAmt(a);
+  const bals = totals();
   box.innerHTML = `<div class="payup"><div class="pu-head"><b>找數</b><span>${L.filter(x=>x.to!=="jp" && x.from!=="jp").length} 次轉賬就清</span></div>
+    <div class="pu-bals">${[0,1,2,3].map(p=>`<div class="pu-bal"><span>${esc(state.players[p])}</span><b class="num ${cls(bals[p])}">${fmt(bals[p])}</b></div>`).join("")}</div>
     ${L.map((x,i)=>{ const pi = window.__payInfo && x.to!=="jp" && x.from!=="jp" ? window.__payInfo(x.to) : null, mine = window.__mySeat && window.__mySeat()===x.from;
-      const acts = pi ? `<div class="payrow-acts">${pi.payme ? `<a class="pm" href="${esc(pi.payme)}" target="_blank" rel="noopener">${mine?"PayMe 俾佢":"PayMe"}</a>` : ""}${pi.fps ? `<button type="button" class="fps" data-fps="${i}">複製轉數快</button>` : ""}${pi.ali ? (pi.ali.url ? `<a class="ali" href="${esc(pi.ali.url)}" target="_blank" rel="noopener">${mine?"AlipayHK 俾佢":"AlipayHK"}</a>` : `<button type="button" class="ali" data-ali="${i}">複製 AlipayHK</button>`) : ""}</div>` : "";
-      return `<div class="pu-row"><span>${esc(puName(x.from))}</span><i aria-hidden="true">→</i><span>${esc(puName(x.to))}</span><b class="num">${money(x.amt)}</b>${acts}</div>`; }).join("")}
+      const acts = pi ? `<div class="payrow-acts">${pi.payme ? `<a class="pm" href="${esc(pi.payme)}" rel="noopener">${mine?"PayMe 俾佢":"PayMe"}</a>` : ""}${pi.fps ? `<button type="button" class="fps" data-fps="${i}">FPS</button>` : ""}${pi.ali ? (pi.ali.url ? `<a class="ali" href="${esc(pi.ali.url)}" target="_blank" rel="noopener">${mine?"AlipayHK 俾佢":"AlipayHK"}</a>` : `<button type="button" class="ali" data-ali="${i}">複製 AlipayHK</button>`) : ""}</div>` : "";
+      const fpsPanel = pi && pi.fps ? `<div class="pu-fps" data-fps-panel="${i}" hidden><span>FPS</span><code>${esc(pi.fps)}</code><button type="button" data-fps-copy="${i}">複製</button><span class="ok" data-fps-ok="${i}" hidden>已複製FPS號碼</span></div>` : "";
+      return `<div class="pu-row"><span>${esc(puName(x.from))}</span><i aria-hidden="true">→</i><span>${esc(puName(x.to))}</span><b class="num">${money(x.amt)}</b>
+        <div class="pu-sides"><span class="neg">${esc(puName(x.from))} ${fmt(-x.amt)}</span><span class="pos">${esc(puName(x.to))} ${fmt(x.amt)}</span></div>${acts}${fpsPanel}</div>`; }).join("")}
     <button class="btn" id="payCopy">複製找數</button></div>`;
-  box.querySelectorAll("[data-fps]").forEach(b=>b.onclick = async ()=>{
-    const x = L[+b.dataset.fps], pi = window.__payInfo(x.to);
-    const txt = pi.fps;
-    try{ await navigator.clipboard.writeText(txt); b.textContent = "已複製"; setTimeout(()=>{ b.textContent = "複製轉數快"; }, 1800); }catch(e){ prompt(`${state.players[x.to]} 嘅轉數快：`, txt); }
+  box.querySelectorAll("[data-fps]").forEach(b=>b.onclick = ()=>{
+    const panel = box.querySelector(`[data-fps-panel="${b.dataset.fps}"]`);
+    if(panel) panel.hidden = false;
+  });
+  box.querySelectorAll("[data-fps-copy]").forEach(b=>b.onclick = async ()=>{
+    const x = L[+b.dataset.fpsCopy], pi = window.__payInfo(x.to);
+    const txt = pi && pi.fps;
+    if(!txt) return;
+    const ok = box.querySelector(`[data-fps-ok="${b.dataset.fpsCopy}"]`);
+    try{
+      await navigator.clipboard.writeText(txt);
+      if(ok) ok.hidden = false;
+      b.textContent = "已複製";
+    }catch(e){ prompt(`${puName(x.to)} 嘅 FPS 號碼：`, txt); }
   });
   box.querySelectorAll("[data-ali]").forEach(b=>b.onclick = async ()=>{
     const x = L[+b.dataset.ali], txt = window.__payInfo(x.to).ali.id;
@@ -2726,7 +2751,7 @@ const ONLINE_CSS = `
 .rm-acts{display:inline-flex;gap:6px}
 #rbRoom.alert{background:var(--red);color:#fff;border-color:var(--red)}
 .payrow-acts{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end;margin-top:-2px}
-.payrow-acts a,.payrow-acts button{font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);text-decoration:none}
+.payrow-acts a,.payrow-acts button{font-size:14px;font-weight:700;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--fg);text-decoration:none;min-height:36px}
 .payrow-acts .pm{background:#DB0011;border-color:#DB0011;color:#fff}
 .payrow-acts .fps{background:var(--hl);border-color:var(--hl);color:var(--bg)}
 .payrow-acts .ali{background:#1677FF;border-color:#1677FF;color:#fff}
@@ -3046,7 +3071,7 @@ function buildOnlineUI(){
     <input type="text" id="litePayme" maxlength="80" placeholder="PayMe 連結或者用戶名，例如 payme.hsbc/letrix" autocomplete="off">
     <input type="text" id="liteFps" maxlength="40" placeholder="轉數快 ID／電話／電郵" autocomplete="off" style="margin-top:6px">
     <input type="text" id="liteAlipay" maxlength="120" placeholder="AlipayHK 收款連結，或者 AlipayHK 登記電話" autocomplete="off" style="margin-top:6px">
-    <span class="hint">填咗之後，結算「找數」會出現 PayMe、轉數快同 AlipayHK 掣。AlipayHK 連結：喺 AlipayHK 撳「收錢」，用另一部手機相機掃個收款碼，複製條連結貼落嚟；冇連結就填登記電話，對方撳掣會複製。所有登入咗番鼠嘅用戶都睇得到，唔想公開電話可以用 FPS ID 或者收款連結。</span></div>
+    <span class="hint">填咗之後，結算「找數」會顯示正數／負數，並出現 PayMe、FPS 同 AlipayHK 掣。撳 PayMe 會打開對方收款連結；撳 FPS 會顯示號碼同複製掣。AlipayHK 連結：喺 AlipayHK 撳「收錢」，用另一部手機相機掃個收款碼，複製條連結貼落嚟；冇連結就填登記電話，對方撳掣會複製。所有登入咗番鼠嘅用戶都睇得到，唔想公開電話可以用 FPS ID 或者收款連結。</span></div>
   <div class="field"><label>主題</label><div class="grid4" id="liteSkin" style="grid-template-columns:repeat(3,1fr)"></div><span class="hint">主題只會改你自己部手機，下次打開都會記住。</span></div>
   <p class="hint" id="liteNote" style="margin:0 0 10px"></p>
   <button class="btn primary" style="width:100%" id="closeLite">完成</button></div>
