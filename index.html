@@ -1281,8 +1281,8 @@ function undo(){
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
 /* 請番鼠食蕃薯：轉數快收款識別。type 係 phone / email / fps_id。
-   未有真實資料之前保持 PLACEHOLDER，畫面會收埋 QR，只留 PayMe。 */
-const TIP_FPS_PROXY = {type:"phone", value:"PLACEHOLDER"};
+   電話會轉成 +852-XXXXXXXX 先寫入 FPS QR。value 係 PLACEHOLDER 時收埋 QR，只留 PayMe。 */
+const TIP_FPS_PROXY = {type:"phone", value:"51458831"};
 const TIP_AMOUNT = "7.00";
 const TIP_PAYME = "https://payme.hsbc/lordyin";
 

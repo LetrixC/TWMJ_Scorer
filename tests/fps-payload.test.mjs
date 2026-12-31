@@ -101,5 +101,26 @@ for(const c of cases){
   assert.equal(failed, true, "tampered CRC should fail");
 }
 
-assert.match(html, /const TIP_FPS_PROXY = \{type:"phone", value:"PLACEHOLDER"\}/);
+const live = html.match(/const TIP_FPS_PROXY = \{type:"([^"]+)", value:"([^"]+)"\}/);
+assert.ok(live, "TIP_FPS_PROXY missing");
+assert.equal(live[1], "phone");
+assert.equal(live[2], "51458831");
+const livePayload = fpsTipPayload({type:live[1], value:live[2]});
+validate(livePayload, {proxyId:"03", proxyValue:"+852-51458831"});
+const liveFields = parseTlv(livePayload);
+const liveMerchant = parseTlv(field(liveFields, "26"));
+console.log("live payload", livePayload);
+console.log(JSON.stringify({
+  "00": field(liveFields, "00"),
+  "01": field(liveFields, "01"),
+  "26.00": field(liveMerchant, "00"),
+  "26.03": field(liveMerchant, "03"),
+  "52": field(liveFields, "52"),
+  "53": field(liveFields, "53"),
+  "54": field(liveFields, "54"),
+  "58": field(liveFields, "58"),
+  "59": field(liveFields, "59"),
+  "60": field(liveFields, "60"),
+  "63": field(liveFields, "63")
+}, null, 2));
 console.log("fps payload tests passed");
