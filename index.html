@@ -1280,6 +1280,11 @@ function undo(){
 /* ---------- render main ---------- */
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+/* 請番鼠食蕃薯：轉數快收款識別。type 係 phone / email / fps_id。
+   未有真實資料之前保持 PLACEHOLDER，畫面會收埋 QR，只留 PayMe。 */
+const TIP_FPS_PROXY = {type:"phone", value:"PLACEHOLDER"};
+const TIP_AMOUNT = "7.00";
+const TIP_PAYME = "https://payme.hsbc/lordyin";
 
 const SKINS = [["maji","麻吉"],["default","墨綠"],["ice","冰雪"],["mist","紫薯"],["store","便利店"],["halloween","萬聖節"]];
 // 限時主題：到期後非 VIP 喺選項度見唔到；正在用緊嘅人照用，直至自己換走（換走前會提示）
@@ -2782,6 +2787,13 @@ const ONLINE_CSS = `
 .tip-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;padding:12px 16px;border-radius:14px;background:#F8C9D6;color:#6A2340;border:1px solid #E7A3B6;font-weight:800;font-size:17px;text-decoration:none;box-shadow:var(--shadow);text-align:center;line-height:1.25}
 .tip-btn small{font-size:13px;font-weight:800;letter-spacing:.04em;opacity:.9}
 .tip-btn:active{transform:scale(.98)}
+.tip-sheet .tip-amt{margin:0 0 12px;font-weight:800;font-size:16px;color:var(--head)}
+.tip-sheet .tip-fps{margin:0 0 14px}
+.tip-sheet .tip-fps h4,.tip-sheet .tip-payme h4{margin:0 0 8px;font-size:15px;font-weight:800}
+.tip-sheet .qrbox{margin-top:0}
+.tip-sheet .tip-save{width:100%;margin-top:10px}
+.tip-payme-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:12px 16px;border-radius:14px;background:#F8C9D6;color:#6A2340;border:1px solid #E7A3B6;font-weight:800;font-size:16px;text-decoration:none;text-align:center}
+.tip-sheet .hint{margin:8px 0 0}
 #lobbyBody{display:flex;flex-direction:column;gap:14px}
 .nf{display:inline-flex;align-items:center;justify-content:center;border-style:solid;border-width:15px 16px;border-image-slice:32% fill;border-image-repeat:stretch;margin:-7px -2px;max-width:100%;box-sizing:border-box;vertical-align:middle}
 .nf-in{display:block;flex:0 0 auto;max-width:7.5em;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px var(--surface),0 0 3px var(--surface)}
@@ -3082,9 +3094,25 @@ function buildOnlineUI(){
   <div id="noticeBox"></div>
   <div id="lobbyBody"></div>
   <div class="tip-wrap">
-    <a class="tip-btn" id="tipBtn" href="https://payme.hsbc/lordyin" target="_blank" rel="noopener noreferrer">請番鼠食蕃薯 🍠<small>HK$7</small></a>
+    <button class="tip-btn" id="tipBtn" type="button">請番鼠食蕃薯 🍠<small>HK$7</small></button>
   </div>
 </div></div>
+<div class="sheet tip-sheet" id="tipSheet" hidden role="dialog" aria-label="請番鼠食蕃薯"><div class="grab"></div>
+  <h3>請番鼠食蕃薯</h3>
+  <p class="tip-amt">金額 HK$7</p>
+  <div class="tip-fps" id="tipFpsBox" hidden>
+    <h4>轉數快 QR code</h4>
+    <div class="qrbox" id="tipFpsQr"></div>
+    <button class="btn accent tip-save" id="tipSaveQr" type="button">儲存圖片</button>
+    <p class="hint">金額已定 HK$7.00。用另一部手機掃，或者儲存圖片之後，喺 PayMe 或銀行 App 嘅相簿揀呢張圖。</p>
+  </div>
+  <div class="tip-payme">
+    <h4>PayMe</h4>
+    <a class="tip-payme-btn" id="tipPayme" href="https://payme.hsbc/lordyin" target="_blank" rel="noopener noreferrer">直接開 PayMe</a>
+    <p class="hint">PayMe 個人連結唔可以預填金額，打開之後請自己輸入 HK$7。</p>
+  </div>
+  <button class="btn" style="width:100%;margin-top:14px" id="closeTip" type="button">關閉</button>
+</div>
 <div class="sheet" id="roomSheet" hidden role="dialog" aria-label="邀請"><div class="grab"></div><div id="roomBody"></div>
   <button class="btn" style="width:100%;margin-top:14px" id="closeRoom">完成</button></div>
 <div class="sheet" id="liteSheet" hidden role="dialog" aria-label="設定"><div class="grab"></div>
@@ -3155,7 +3183,7 @@ function buildOnlineUI(){
   const sk = $("skinSeg") && $("skinSeg").closest(".field");
   if(sk) sk.insertAdjacentHTML("beforebegin", `<div class="field" id="setupFrame" hidden></div>`);
   $("openSetup").addEventListener("click", ()=>bindFrameField($("setupFrame"), ()=>bindFrameField($("setupFrame"), ()=>{})));
-  ["scrim","closeHelp","closeSetup","closeShare","closeRoom"].forEach(id=>{ const el = $(id); if(el) el.addEventListener("click", liftReset); });
+  ["scrim","closeHelp","closeSetup","closeShare","closeRoom","closeTip"].forEach(id=>{ const el = $(id); if(el) el.addEventListener("click", liftReset); });
   $("lbMenu").onclick = () => openMenu($("lbMenu"));
   bindTipThanks();
   // 選項選單：喺大廳「設定」只有主題／外框；登入咗加「通知」同「登出」
@@ -4637,9 +4665,80 @@ async function addToHome(){
   showSheet($("a2hsSheet"));
 }
 
-/* ---------- 請番鼠食蕃薯：PayMe 冇付款成功回呼，撳完離開再返嚟先彈多謝動畫 ---------- */
+/* ---------- 請番鼠食蕃薯：FPS QR（HKMA EMVCo）同 PayMe；冇付款成功回呼，離開再返嚟先彈多謝動畫 ---------- */
 const TIP_KEY = "fansyu-tip-thanks";
 const TIP_VIDEO = "fansyu-sweet-potato.mp4";
+function tipFpsReady(){
+  const p = TIP_FPS_PROXY;
+  return !!(p && p.value && p.value !== "PLACEHOLDER" && (p.type==="phone" || p.type==="email" || p.type==="fps_id"));
+}
+function emvTlv(id, value){
+  const v = String(value);
+  if(v.length < 1 || v.length > 99) throw new Error("FPS 欄位長度唔啱");
+  return id + String(v.length).padStart(2,"0") + v;
+}
+function emvCrc16(payload){
+  let crc = 0xFFFF;
+  for(let i=0;i<payload.length;i++){
+    crc ^= payload.charCodeAt(i) << 8;
+    for(let b=0;b<8;b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+    crc &= 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4,"0");
+}
+function tipPhoneProxy(raw){
+  const s = String(raw).trim();
+  if(/^\+852-\d{8}$/.test(s)) return s;
+  const digits = s.replace(/\D/g,"");
+  if(digits.length===8) return "+852-" + digits;
+  if(digits.length===11 && digits.startsWith("852")) return "+852-" + digits.slice(3);
+  return s;
+}
+function fpsTipPayload(proxy){
+  const p = proxy || TIP_FPS_PROXY;
+  const typeId = p.type==="fps_id" ? "02" : p.type==="phone" ? "03" : p.type==="email" ? "04" : "";
+  if(!typeId) throw new Error("FPS type 要係 phone / email / fps_id");
+  const value = p.type==="phone" ? tipPhoneProxy(p.value) : String(p.value).trim();
+  const merchant = emvTlv("00","hk.com.hkicl") + emvTlv(typeId, value);
+  const body = emvTlv("00","01") + emvTlv("01","12") + emvTlv("26", merchant)
+    + emvTlv("52","0000") + emvTlv("53","344") + emvTlv("54", TIP_AMOUNT)
+    + emvTlv("58","HK") + emvTlv("59","NA") + emvTlv("60","HK") + "6304";
+  return body + emvCrc16(body);
+}
+function armTipThanks(){ tipSet({state:"armed", left:false, t:Date.now()}); }
+async function saveTipQr(){
+  if(!tipFpsReady()) return;
+  armTipThanks();
+  const data = qrPng(fpsTipPayload(), "#000000", "#FFFFFF", 4);
+  const blob = await (await fetch(data)).blob();
+  const file = new File([blob], "fansyu-fps-hk7.png", {type:"image/png"});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title:"番鼠轉數快 HK$7"}); return; }
+    catch(e){ if(e && e.name==="AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "fansyu-fps-hk7.png";
+  a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  toast("如果冇自動下載，長按 QR code 圖片就可以儲存。");
+}
+function openTipSheet(){
+  const box = $("tipFpsBox"), qr = $("tipFpsQr");
+  if(tipFpsReady()){
+    let svg = "";
+    try{ svg = QR.svg(fpsTipPayload(), {px:5, quiet:4, fg:"#14211B", bg:"#FFFFFF"}); }
+    catch(e){ svg = `<p class="hint">整唔到轉數快 QR code。</p>`; }
+    qr.innerHTML = svg;
+    box.hidden = false;
+    armTipThanks();
+  }else{
+    box.hidden = true;
+    qr.innerHTML = "";
+  }
+  showSheet($("tipSheet"));
+}
 function tipGet(){ try{ return JSON.parse(localStorage.getItem(TIP_KEY) || "null") || {}; }catch(e){ return {}; } }
 function tipSet(v){ try{ localStorage.setItem(TIP_KEY, JSON.stringify(v)); }catch(e){} }
 function thanksOpen(){ const el = $("thanksPop"); return el && !el.hidden; }
@@ -4676,8 +4775,17 @@ function bindTipThanks(){
   const btn = $("tipBtn");
   if(btn && !btn.dataset.bound){
     btn.dataset.bound = "1";
-    btn.addEventListener("click", ()=>{ tipSet({state:"armed", left:false, t:Date.now()}); });
+    btn.addEventListener("click", ()=>openTipSheet());
   }
+  const payme = $("tipPayme");
+  if(payme && !payme.dataset.bound){
+    payme.dataset.bound = "1";
+    payme.addEventListener("click", ()=>armTipThanks());
+  }
+  const save = $("tipSaveQr");
+  if(save && !save.dataset.bound){ save.dataset.bound = "1"; save.onclick = ()=>saveTipQr(); }
+  const closeTip = $("closeTip");
+  if(closeTip && !closeTip.dataset.bound){ closeTip.dataset.bound = "1"; closeTip.onclick = ()=>hideSheet(); }
   const replay = $("thanksReplay"), close = $("thanksClose"), pop = $("thanksPop");
   if(replay && !replay.dataset.bound){ replay.dataset.bound = "1"; replay.onclick = ()=>playThanks(); }
   if(close && !close.dataset.bound){ close.dataset.bound = "1"; close.onclick = ()=>closeThanks(); }
