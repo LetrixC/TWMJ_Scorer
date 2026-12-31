@@ -3103,12 +3103,12 @@ function buildOnlineUI(){
   <div class="tip-fps" id="tipFpsBox" hidden>
     <h4>轉數快 QR code</h4>
     <div class="qrbox" id="tipFpsQr"></div>
-    <button class="btn accent tip-save" id="tipSaveQr" type="button">儲存圖片</button>
+    <button class="btn accent tip-save" id="tipSaveQr" type="button">透過FPS贊助</button>
     <p class="hint">金額已定 HK$7.00。用另一部手機掃，或者儲存圖片之後，喺 PayMe 或銀行 App 嘅相簿揀呢張圖。</p>
   </div>
   <div class="tip-payme">
     <h4>PayMe</h4>
-    <a class="tip-payme-btn" id="tipPayme" href="https://payme.hsbc/lordyin" target="_blank" rel="noopener noreferrer">直接開 PayMe</a>
+    <a class="tip-payme-btn" id="tipPayme" href="https://payme.hsbc/lordyin" target="_blank" rel="noopener noreferrer">透過Payme贊助</a>
     <p class="hint">PayMe 個人連結唔可以預填金額，打開之後請自己輸入 HK$7。</p>
   </div>
   <button class="btn" style="width:100%;margin-top:14px" id="closeTip" type="button">關閉</button>
@@ -4706,6 +4706,12 @@ function fpsTipPayload(proxy){
   return body + emvCrc16(body);
 }
 function armTipThanks(){ tipSet({state:"armed", left:false, t:Date.now()}); }
+function showThanksAfterTipSave(){
+  const s = tipGet();
+  if(s.state==="shown" || s.state==="closed") return;
+  if(document.visibilityState && document.visibilityState!=="visible"){ markTipLeft(); return; }
+  showThanks();
+}
 async function saveTipQr(){
   if(!tipFpsReady()) return;
   armTipThanks();
@@ -4713,8 +4719,8 @@ async function saveTipQr(){
   const blob = await (await fetch(data)).blob();
   const file = new File([blob], "fansyu-fps-hk7.png", {type:"image/png"});
   if(navigator.canShare && navigator.canShare({files:[file]})){
-    try{ await navigator.share({files:[file], title:"番鼠轉數快 HK$7"}); return; }
-    catch(e){ if(e && e.name==="AbortError") return; }
+    try{ await navigator.share({files:[file], title:"番鼠轉數快 HK$7"}); showThanksAfterTipSave(); return; }
+    catch(e){ if(e && e.name==="AbortError"){ showThanksAfterTipSave(); return; } }
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -4723,6 +4729,7 @@ async function saveTipQr(){
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
   toast("如果冇自動下載，長按 QR code 圖片就可以儲存。");
+  showThanksAfterTipSave();
 }
 function openTipSheet(){
   const box = $("tipFpsBox"), qr = $("tipFpsQr");
