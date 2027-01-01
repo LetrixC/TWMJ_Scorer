@@ -1896,13 +1896,17 @@ async function keepAwake(){
 document.addEventListener("visibilitychange", keepAwake);
 function endGame(){
   if(!canWrite || saving) return;
-  state.ended = true; state.endedAt = Date.now(); openTag=null; render(); save(); window.scrollTo(0,0);
+  state.ended = true; state.endedAt = Date.now(); openTag=null;
+  try{ render(); }catch(e){ console.error("endGame render", e); }
+  save(); window.scrollTo(0,0);
   if(window.__afterEnd) window.__afterEnd();
 }
 $("endBtn").onclick = ()=>{
   if(!canWrite || saving) return;
   const n = state.hands.filter(isHandStart).length;
-  askConfirm("結束遊戲？", `打咗 ${n} 鋪。結束之後會顯示結算${window.__afterEnd ? "，有帳戶嘅玩家會記入各自嘅小氣簿同經驗值" : ""}。`, "結束並結算", endGame);
+  const xpWhy = typeof xpCheck==="function" ? xpCheck() : null;
+  const extra = !xpWhy ? "。" : xpWhy.ok ? "，合資格玩家會記入小氣簿同經驗值。" : `。${xpWhy.why}`;
+  askConfirm("結束遊戲？", `打咗 ${n} 鋪。結束之後會顯示結算${extra}`, "結束並結算", endGame);
 };
 $("backBtn").onclick = ()=>{ if(!canWrite || saving) return; state.ended = false; render(); save(); };
 let newArmed = false;
@@ -3076,7 +3080,8 @@ button.yue-row{font:inherit;color:var(--fg);border:0;text-align:left;cursor:poin
 .lvb{font-size:11px;font-weight:700;color:var(--navy);border:1px solid var(--navy);border-radius:999px;padding:0 6px;white-space:nowrap}
 .lvb.lvmax{color:#5A3A00;border-color:#B8860B;background:linear-gradient(135deg,#F7E08A,#E2B53E)}
 .xpline{grid-column:1/-1;font-size:12px;color:var(--jade);font-weight:700}
-.xpnote{margin:0;font-size:12px;color:var(--felt-muted);text-align:center}
+.xpnote{margin:0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.12);font-size:13px;font-weight:700;color:var(--felt-ink);text-align:center;line-height:1.45}
+.xpnote.bad{background:rgba(178,58,46,.18);color:#fff}
 .lvup{position:fixed;inset:0;z-index:80;background:rgba(10,15,20,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 .lvup-card{background:var(--bg);border-radius:20px;padding:22px 18px 16px;text-align:center;max-width:300px;width:100%;animation:pop .45s ease-out 1;display:flex;flex-direction:column;gap:6px}
 .lvup-k{font-weight:700;color:var(--jade);letter-spacing:.2em}
@@ -3479,8 +3484,14 @@ function onRoomSnap(d){
   const endKey = state.ended ? (state.gameId || "") + ":" + (state.endedAt || "") : "";
   if(!ONLINE.isHost && endKey && ONLINE.lastEndKey!==undefined && endKey!==ONLINE.lastEndKey && (state.uids || []).includes(ONLINE.user.uid)){
     const gid = ONLINE.room + "_" + state.gameId;
-    setTimeout(async ()=>{ await loadGames(); const g = (ONLINE.games || []).find(x=>x.gameId===gid);
-      if(g) toast(`已記入你嘅小氣簿：${money(g.money)}${g.xp ? `，+${g.xp} 經驗` : ""}。`); }, 1800);
+    let tries = 0;
+    const pull = async ()=>{
+      await loadGames();
+      const g = (ONLINE.games || []).find(x=>x.gameId===gid);
+      if(g){ toast(`已記入你嘅小氣簿：${money(g.money)}${g.xp ? `，+${g.xp} 經驗` : ""}。`); if(state.ended) render(); return; }
+      if(++tries < 8) setTimeout(pull, 1200);
+    };
+    setTimeout(pull, 800);
   }
   ONLINE.lastEndKey = endKey;
   // 結算時重新攞一次各人資料（收款資料可能啱啱先填）
@@ -4437,13 +4448,15 @@ function levelOf(total){
 }
 function lvBadge(total, small){ const L = levelOf(total); return `<span class="lvb${L.max?" lvmax":""}${small?" sm":""}">Lv ${L.lv}${small?"":" · "+L.title}</span>`; }
 // 一場嘅經驗：合資格先有；參與獎 + 每鋪食糊番數（廣東牌 ×4，每鋪最多 40），每場最多 300
+function gameTied(){ return totals().every(v=>Math.abs(v)<0.005); }
 function xpCheck(){
   const u = state.uids || [];
-  if(!ONLINE.room) return {ok:false, why:"單機模式唔計經驗"};
-  if(u.length<4 || u.some(x=>!x)) return {ok:false, why:"要四個座位都係有帳戶嘅玩家先計經驗"};
-  if(new Set(u).size < 4) return {ok:false, why:"同一個帳戶坐咗兩個位，今場唔計經驗"};
+  if(!ONLINE.room) return {ok:false, why:"單機模式冇經驗值。要開房間，四個座位都係登入帳戶，而且最少打 8 鋪，先會計經驗。"};
+  if(u.length<4 || u.some(x=>!x)) return {ok:false, why:"要四個座位都係有帳戶嘅玩家，今局先有經驗值。"};
+  if(new Set(u).size < 4) return {ok:false, why:"同一個帳戶坐咗兩個位，今局冇經驗值。"};
   const n = state.hands.filter(isHandStart).length;
-  if(n < XP.minHands) return {ok:false, why:`最少要打 ${XP.minHands} 鋪先計經驗（今場 ${n} 鋪）`};
+  if(n < XP.minHands) return {ok:false, why:`未滿 ${XP.minHands} 鋪，今局冇經驗值（今場 ${n} 鋪）。`};
+  if(gameTied()) return {ok:false, why:"今場打和，唔會記入小氣簿，亦冇經驗值。"};
   return {ok:true};
 }
 function xpForGame(){
@@ -4453,13 +4466,15 @@ function xpForGame(){
     let sum = 0;
     for(const h of state.hands){
       if(h.kind!=="win" || h.winner!==p) continue;
-      const f = isPM() ? 10 + Math.min(h.fan, state.pm.cap) * 10 : isHK() ? Math.min(h.fan, state.hk.cap) * XP.hkMult : h.fan;
+      const fan = Math.max(0, +h.fan || 0);
+      const f = isPM() ? 10 + Math.min(fan, (state.pm && state.pm.cap) || 0) * 10 : isHK() ? Math.min(fan, (state.hk && state.hk.cap) || 0) * XP.hkMult : fan;
       sum += Math.min(XP.perHand, Math.max(0, f));
     }
     xp[p] = Math.min(XP.perGame, XP.join + sum);
   }
   return {chk, xp};
 }
+function settleXpKey(){ return ONLINE.room && state.ended ? `${ONLINE.room}_${state.gameId || ""}:${state.endedAt || ""}` : ""; }
 const totalXp = () => (ONLINE.games || []).reduce((a,g)=>a+(g.xp||0), 0);
 function checkLevelUp(){
   if(!ONLINE.user || ONLINE.games===null) return;
@@ -4492,22 +4507,43 @@ function buildRecords(){
       rank:s.rank, money:s.money, pts:s.pts, tags:s.tags.map(t=>t.name), gold:s.tags.some(t=>t.id===1),
       special: s.special ? {id:s.special.t.id, name:s.special.t.name, tier:s.special.t.tier} : null,
       vs:[0,1,2,3].filter(q=>q!==p).map(q=>({uid:uids[q] || null, name:state.players[q], money:s.vs[q]})),
-      xp: G.xp[p],
+      xp: G.chk.ok ? G.xp[p] : 0,
     }};
   });
 }
 async function sendRecords(){
+  if(!ONLINE.room || !ONLINE.isHost || !state.ended) return;
+  const key = settleXpKey();
+  if(ONLINE.savingRecords===key || ONLINE.savedRecordKey===key) return;
   const mem = (ONLINE.roomDoc && ONLINE.roomDoc.members) || {};
-  if(totals().every(v=>Math.abs(v)<0.005)){ toast("今場冇輸冇贏（打和），唔會記入小氣簿。"); return; }
+  if(gameTied()){ ONLINE.savedRecordKey = key; ONLINE.recordErr = ""; toast("今場冇輸冇贏（打和），唔會記入小氣簿。"); return; }
   const all = buildRecords(), list = all.filter(r=>r.uid in mem);
   if(all.length > list.length) setTimeout(()=>toast(`有 ${all.length - list.length} 位玩家未入房，今場唔會記入佢哋嘅小氣簿。`), 3400);
-  if(!list.length){ toast("冇玩家揀咗帳戶，今場唔會記入小氣簿。可以喺「房間」分配座位。"); return; }
-  try{
-    await ONLINE.backend.saveRecords(list);
-    toast(`已記入 ${list.length} 位玩家嘅小氣簿。`);
-    ONLINE.profiles = {};
-    if(list.some(x=>x.uid===ONLINE.user.uid)) loadGames();
-  }catch(e){ toast("記錄唔到小氣簿：" + errText(e)); }
+  if(!list.length){ ONLINE.savedRecordKey = key; toast("冇玩家揀咗帳戶，今場唔會記入小氣簿。可以喺「房間」分配座位。"); return; }
+  ONLINE.savingRecords = key; ONLINE.recordErr = "";
+  let lastErr = null;
+  for(let i=0;i<4;i++){
+    try{
+      await ONLINE.backend.saveRecords(list);
+      lastErr = null; break;
+    }catch(e){
+      lastErr = e;
+      if(i<3) await new Promise(r=>setTimeout(r, 700 * (i+1)));
+    }
+  }
+  ONLINE.savingRecords = "";
+  if(lastErr){
+    ONLINE.recordErr = errText(lastErr);
+    toast("記錄唔到小氣簿：" + ONLINE.recordErr);
+    if(state.ended) renderSettle();
+    return;
+  }
+  ONLINE.savedRecordKey = key;
+  const G = xpForGame();
+  toast(G.chk.ok ? `已記入 ${list.length} 位玩家嘅小氣簿同經驗值。` : `已記入 ${list.length} 位玩家嘅小氣簿。`);
+  ONLINE.profiles = {};
+  if(list.some(x=>x.uid===ONLINE.user.uid)) loadGames();
+  if(state.ended) renderSettle();
 }
 {
   window.__afterEnd = () => { if(ONLINE.room && ONLINE.isHost && state.ended){ onlinePush(); sendRecords(); } };
@@ -4519,17 +4555,32 @@ async function sendRecords(){
     origSettle();
     const bb = $("backBtn");
     if(bb){ bb.textContent = ONLINE.room ? "返回大廳" : "返回牌局"; bb.classList.toggle("edit-only", !ONLINE.room); }
-    if(!ONLINE.room || !state.ended) return;
+    if(!state.ended) return;
     const G = xpForGame();
     const rows = $("settleCard").querySelectorAll(".pl");
     const {order} = computeStats();
+    const card = $("settleCard").querySelector(".settle-card");
     rows.forEach((row,i)=>{
       const p = order[i].p;
       const d = document.createElement("div"); d.className = "xpline";
       d.innerHTML = G.chk.ok ? `<b>+${G.xp[p]}</b> 經驗` : "";
       if(G.chk.ok) row.appendChild(d);
     });
-    if(!G.chk.ok){ const n = document.createElement("p"); n.className = "xpnote"; n.textContent = G.chk.why; $("settleCard").querySelector(".settle-card").appendChild(n); }
+    if(card){
+      const n = document.createElement("p"); n.className = "xpnote";
+      if(!G.chk.ok) n.textContent = G.chk.why;
+      else if(ONLINE.recordErr){ n.classList.add("bad"); n.innerHTML = `經驗值未記入：${esc(ONLINE.recordErr)} <button class="linkbtn" id="xpRetry" type="button">再試一次</button>`; }
+      else if(ONLINE.room && ONLINE.isHost && ONLINE.savedRecordKey!==settleXpKey()) n.textContent = "記入緊小氣簿同經驗值…";
+      else if(ONLINE.room && !ONLINE.isHost){
+        const gid = ONLINE.room + "_" + (state.gameId || "");
+        const g = (ONLINE.games || []).find(x => x.gameId === gid);
+        n.textContent = g ? "今局經驗值已計入你嘅帳戶。" : "經驗值會喺房主記入之後同步到你嘅帳戶。";
+      }
+      else if(G.chk.ok) n.textContent = "今局經驗值已計入合資格玩家。";
+      if(n.textContent || n.innerHTML) card.appendChild(n);
+      const retry = $("xpRetry"); if(retry) retry.onclick = () => { ONLINE.savedRecordKey = ""; ONLINE.recordErr = ""; sendRecords(); };
+    }
+    if(ONLINE.room && ONLINE.isHost && state.ended && !gameTied() && !ONLINE.recordErr) sendRecords();
   };
   const origReset = resetGame;
   resetGame = function(){
